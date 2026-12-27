@@ -270,12 +270,12 @@ class ReaderCaptureService : Service() {
         val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         addToolButton(toolbar, "A−") { fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f); readerText?.textSize = fontSizeSp }
         addToolButton(toolbar, "A+") { fontSizeSp = (fontSizeSp + 2f).coerceAtMost(36f); readerText?.textSize = fontSizeSp }
-        addToolButton(toolbar, "Salin") { copyText() }
+        addToolButton(toolbar, "Copy") { copyText() }
         addToolButton(toolbar, "ID") { setTtsLanguage(Locale.US) }
         addToolButton(toolbar, "EN") { setTtsLanguage(Locale.US) }
-        addToolButton(toolbar, "Baca") { speakText() }
+        addToolButton(toolbar, "Read") { speakText() }
         addToolButton(toolbar, "Stop") { tts?.stop() }
-        addToolButton(toolbar, "Tutup") { closeReaderPanel() }
+        addToolButton(toolbar, "Close") { closeReaderPanel() }
         panel.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(toolbar)
