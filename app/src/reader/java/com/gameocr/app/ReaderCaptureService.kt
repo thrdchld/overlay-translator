@@ -126,7 +126,13 @@ class ReaderCaptureService : Service() {
             captureRequested = false
             val bitmap = imageToBitmap(image)
             image.close()
-            if (bitmap != null) recognize(bitmap) else restoreFloatingButton()
+            if (bitmap != null) {
+                recognize(bitmap)
+            } else {
+                currentText = "Unable to capture this screen. Try again, and make sure the app allows screen capture."
+                showReaderPanel(currentText)
+                restoreFloatingButton()
+            }
         }, mainHandler)
         virtualDisplay = projection?.createVirtualDisplay(
             "NovelScreenReader", width, height, metrics.densityDpi,
@@ -241,7 +247,12 @@ class ReaderCaptureService : Service() {
         mainHandler.postDelayed({ captureRequested = true }, 350L)
     }
 
-    private fun restoreFloatingButton() { bubble?.visibility = View.VISIBLE }
+    private fun restoreFloatingButton() {
+        bubble?.visibility = View.VISIBLE
+        if (readerPanelAdded && !currentText.isBlank()) {
+            readerPanel?.visibility = View.VISIBLE
+        }
+    }
 
     private fun showReaderPanel(text: String) {
         val panel = readerPanel ?: createReaderPanel().also { readerPanel = it }
