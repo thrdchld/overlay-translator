@@ -52,11 +52,13 @@ class ReaderCaptureService : Service() {
             else{showText("Pengambilan layar terlalu lama. Coba lagi.");restoreUi()}
         }
     }
-    private val retryFrame=Runnable {
-        if(armed&&captureRetryCount<3){
-            captureRetryCount++
-            requestFreshFrame()
-            handler.postDelayed(retryFrame,1800)
+    private val retryFrame:Runnable=object:Runnable{
+        override fun run(){
+            if(armed&&captureRetryCount<3){
+                captureRetryCount++
+                requestFreshFrame()
+                handler.postDelayed(this,1800)
+            }
         }
     }
 
@@ -282,6 +284,12 @@ class ReaderCaptureService : Service() {
             text=label;textSize=10f;typeface=Typeface.DEFAULT_BOLD
             setTextColor(0xFF667085.toInt());setPadding(dp(2),dp(10),0,dp(2))
         },LinearLayout.LayoutParams(-1,dp(24)))
+    }
+    private fun tool(row:LinearLayout,label:String,action:()->Unit){
+        row.addView(Button(this).apply{
+            text=label;isAllCaps=false;textSize=11f;minWidth=dp(44)
+            setPadding(dp(3),0,dp(3),0);setOnClickListener{action()}
+        },LinearLayout.LayoutParams(0,dp(44),1f).apply{marginEnd=dp(4)})
     }
     private fun speakManual(){if(!ttsReady||passage.isBlank()){Toast.makeText(this,"TTS atau teks belum siap.",Toast.LENGTH_SHORT).show();return};tts?.speak(passage,TextToSpeech.QUEUE_FLUSH,null,"manual")}
     private fun speakAuto(){if(!ttsReady){autoError("Mesin TTS belum siap.");return};if(tts?.speak(passage,TextToSpeech.QUEUE_FLUSH,null,AUTO_ID)==TextToSpeech.ERROR)autoError("TTS tidak dapat membaca halaman.")}
