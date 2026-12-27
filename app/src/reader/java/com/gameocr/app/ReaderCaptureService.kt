@@ -395,19 +395,20 @@ class ReaderCaptureService : Service() {
                 cornerRadii = floatArrayOf(dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(), 0f, 0f, 0f, 0f)
             }
         }
-        val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        addToolButton(toolbar, "A−") { fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f); readerText?.textSize = fontSizeSp }
-        addToolButton(toolbar, "A+") { fontSizeSp = (fontSizeSp + 2f).coerceAtMost(36f); readerText?.textSize = fontSizeSp }
-        addToolButton(toolbar, "Copy") { copyText() }
-        addToolButton(toolbar, "Read") { speakText() }
-        addToolButton(toolbar, "Stop audio") { tts?.stop() }
-        addToolButton(toolbar, "Next page") { prepareNextPage() }
-        addToolButton(toolbar, "Close panel") { closeReaderPanel() }
-        addToolButton(toolbar, "End session") { stopSelf() }
-        panel.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(toolbar)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        val toolbar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val firstRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val secondRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        addToolButton(firstRow, "A−") { fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f); readerText?.textSize = fontSizeSp }
+        addToolButton(firstRow, "A+") { fontSizeSp = (fontSizeSp + 2f).coerceAtMost(36f); readerText?.textSize = fontSizeSp }
+        addToolButton(firstRow, "Copy") { copyText() }
+        addToolButton(firstRow, "Read") { speakText() }
+        addToolButton(secondRow, "Stop audio") { tts?.stop() }
+        addToolButton(secondRow, "Next page") { prepareNextPage() }
+        addToolButton(secondRow, "Close panel") { closeReaderPanel() }
+        addToolButton(secondRow, "End session") { stopSelf() }
+        toolbar.addView(firstRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        toolbar.addView(secondRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        panel.addView(toolbar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(92)))
 
         val scroll = ScrollView(this)
         val textView = TextView(this).apply {
@@ -436,7 +437,7 @@ class ReaderCaptureService : Service() {
             minHeight = dp(42); minimumHeight = dp(42)
             setPadding(dp(5), 0, dp(5), 0)
             setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
     }
 
     private fun copyText() {
@@ -492,12 +493,17 @@ class ReaderCaptureService : Service() {
             this, 1, Intent(this, ReaderCaptureService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val openIntent = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("Novel Screen Reader is active")
-            .setContentText("Tap the Aa button on the screen to capture text.")
+            .setContentText("Tap Aa to capture a page. Open settings to end the session.")
+            .setContentIntent(openIntent)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Stop", stopIntent)
+            .addAction(android.R.drawable.ic_media_pause, "Stop reader", stopIntent)
             .build()
     }
 
