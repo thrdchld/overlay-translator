@@ -87,7 +87,15 @@ class ReaderCaptureService : Service() {
             if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION_ID,n,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(NOTIFICATION_ID,n)
             projection=(getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).getMediaProjection(code,data)
             projection?.registerCallback(object:MediaProjection.Callback(){override fun onStop(){stopSelf()}},handler)
-            startCapture();prefs.edit().putBoolean(PREF_ACTIVE,true).apply();showBubble()
+            // Show the floating control as soon as overlay + projection permission are available.
+            if(!showBubble())throw SecurityException("Izin tampil di atas aplikasi tidak tersedia.")
+            prefs.edit().putBoolean(PREF_ACTIVE,true).apply()
+            try{
+                startCapture()
+            }catch(e:Exception){
+                Toast.makeText(this,"Floating aktif, tetapi perekaman layar gagal: ${e.message}",Toast.LENGTH_LONG).show()
+                showText("Perekaman layar gagal dimulai. Periksa izin perekaman layar, lalu hentikan sesi melalui notifikasi dan mulai ulang.")
+            }
         }catch(e:Exception){Toast.makeText(this,"Gagal memulai Screen Story: ${e.message}",Toast.LENGTH_LONG).show();stopSelf()}
         return START_NOT_STICKY
     }
@@ -104,8 +112,8 @@ class ReaderCaptureService : Service() {
         val b=try{val p=image.planes[0];val pw=image.width+(p.rowStride-p.pixelStride*image.width)/p.pixelStride;val tmp=Bitmap.createBitmap(pw,image.height,Bitmap.Config.ARGB_8888);tmp.copyPixelsFromBuffer(p.buffer);Bitmap.createBitmap(tmp,0,0,image.width,image.height).also{tmp.recycle()}}catch(_:Exception){null}
         image.close();if(b==null){showText("Tidak dapat mengambil gambar layar.");restoreUi()}else recognize(b)
     },handler)}
-    private fun showBubble(){
-        if(bubble!=null)return
+    private fun showBubble():Boolean{
+        if(bubble!=null)return true
         val b=TextView(this).apply{text="Aa";textSize=18f;typeface=Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
             background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(0xFF355C7D.toInt());setStroke(dp(2),Color.WHITE)}}
         val p=WindowManager.LayoutParams(dp(56),dp(56),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.START;x=dp(12);y=dp(160)}
@@ -114,7 +122,12 @@ class ReaderCaptureService : Service() {
             MotionEvent.ACTION_DOWN->{sx=e.rawX;sy=e.rawY;ox=p.x;oy=p.y;moved=false;true}
             MotionEvent.ACTION_MOVE->{val dx=(e.rawX-sx).toInt();val dy=(e.rawY-sy).toInt();if(kotlin.math.abs(dx)>dp(5)||kotlin.math.abs(dy)>dp(5))moved=true;if(moved){p.x=(ox+dx).coerceAtLeast(0);p.y=(oy+dy).coerceAtLeast(0);runCatching{wm.updateViewLayout(b,p)}};true}
             MotionEvent.ACTION_UP->{if(!moved)captureMode();true};else->true}}
-        bubble=b;runCatching{wm.addView(b,p)}.onFailure{bubble=null;stopSelf()}
+        bubble=b
+        return runCatching{wm.addView(b,p);true}.getOrElse{
+            bubble=null
+            Toast.makeText(this,"Floating tidak dapat ditampilkan: ${it.message}. Periksa izin Tampil di atas aplikasi.",Toast.LENGTH_LONG).show()
+            false
+        }
     }
     private fun captureMode(){if(busy||armed)return;if(mode==MODE_AREA){selectArea();return};area=null;capture()}
     private fun selectArea(){
