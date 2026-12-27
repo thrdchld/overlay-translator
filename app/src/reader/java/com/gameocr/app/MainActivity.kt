@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -127,7 +128,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(14), 0, 0)
         }
         root.addView(status, matchWrap())
-        setContentView(root)
+        setContentView(ScrollView(this).apply { addView(root) })
         updateStartButton()
     }
 
