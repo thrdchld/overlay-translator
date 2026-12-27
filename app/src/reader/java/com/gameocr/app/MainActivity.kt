@@ -1,6 +1,7 @@
 package com.gameocr.app
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
@@ -164,11 +165,18 @@ class MainActivity : Activity() {
     }
 
     private fun updateStartButton() {
-        val active = preferences.getBoolean(ReaderCaptureService.PREF_ACTIVE, false)
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val serviceRunning = manager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == ReaderCaptureService::class.java.name
+        }
+        val active = serviceRunning && preferences.getBoolean(ReaderCaptureService.PREF_ACTIVE, false)
+        if (!serviceRunning && preferences.getBoolean(ReaderCaptureService.PREF_ACTIVE, false)) {
+            preferences.edit().putBoolean(ReaderCaptureService.PREF_ACTIVE, false).apply()
+        }
         startButton.isEnabled = !active
         startButton.text = if (active) "Floating reader is active" else "Start floating reader"
         if (active) status.text = "Reader is active. Use the floating Aa button, or stop the session here."
-        else if (!::status.isInitialized || status.text.isBlank()) {
+        else if (status.text.isBlank()) {
             status.text = "Overlay permission and screen capture approval are required."
         }
     }
