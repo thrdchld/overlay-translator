@@ -186,17 +186,26 @@ class ReaderCaptureService : Service() {
             display.resize(width, height, metrics.densityDpi)
             display.setSurface(replacement.surface)
         } catch (_: Exception) {
-            runCatching {
+            val rollback = runCatching {
                 display.resize(previousWidth, previousHeight, metrics.densityDpi)
                 display.setSurface(previous.surface)
             }
             runCatching { replacement.setOnImageAvailableListener(null, null) }
             runCatching { replacement.close() }
-            Toast.makeText(
-                this,
-                "Unable to adjust screen capture size. The previous capture size was restored.",
-                Toast.LENGTH_LONG
-            ).show()
+            if (rollback.isFailure) {
+                Toast.makeText(
+                    this,
+                    "Screen capture could not recover after a display resize. Restart the reader.",
+                    Toast.LENGTH_LONG
+                ).show()
+                stopSelf()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Unable to adjust screen capture size. The previous capture size was restored.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
             return
         }
 
@@ -208,19 +217,26 @@ class ReaderCaptureService : Service() {
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
+        var temporaryBitmap: Bitmap? = null
         return try {
             val plane = image.planes.firstOrNull() ?: return null
             val width = image.width
             val height = image.height
             val pixelStride = plane.pixelStride
+            if (pixelStride <= 0) return null
             val rowPadding = plane.rowStride - pixelStride * width
             val paddedWidth = width + rowPadding / pixelStride
             val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+            temporaryBitmap = padded
             padded.copyPixelsFromBuffer(plane.buffer)
             val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
             if (cropped !== padded) padded.recycle()
+            temporaryBitmap = null
             cropped
-        } catch (_: Exception) { null }
+        } catch (_: Exception) {
+            temporaryBitmap?.let { if (!it.isRecycled) it.recycle() }
+            null
+        }
     }
 
     private fun recognize(bitmap: Bitmap) {
@@ -416,9 +432,11 @@ class ReaderCaptureService : Service() {
             return
         }
         val result = tts?.setLanguage(locale) ?: TextToSpeech.ERROR
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+        if (result < 0) {
             Toast.makeText(this, "This language voice is not available on this device.", Toast.LENGTH_LONG).show()
-        } else Toast.makeText(this, if (locale.language == "id") "Indonesian voice selected." else "English voice selected.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, if (locale.language == "id") "Indonesian voice selected." else "English voice selected.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun speakText() {
@@ -426,7 +444,12 @@ class ReaderCaptureService : Service() {
             Toast.makeText(this, "Text or text-to-speech is not ready.", Toast.LENGTH_SHORT).show()
             return
         }
-        tts?.speak(currentText, TextToSpeech.QUEUE_FLUSH, null, "novel-screen-reader")
+        val result = runCatching {
+            tts?.speak(currentText, TextToSpeech.QUEUE_FLUSH, null, "novel-screen-reader")
+        }.getOrNull()
+        if (result == null || result == TextToSpeech.ERROR) {
+            Toast.makeText(this, "Unable to start text-to-speech.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun closeReaderPanel() {
@@ -464,12 +487,17 @@ class ReaderCaptureService : Service() {
         runCatching { bubble?.let { windowManager.removeView(it) } }
         runCatching { readerPanel?.let { if (readerPanelAdded) windowManager.removeView(it) } }
         bubble = null; readerPanel = null; readerPanelAdded = false
-        imageReader?.setOnImageAvailableListener(null, null)
-        imageReader?.close(); imageReader = null
-        virtualDisplay?.release(); virtualDisplay = null
-        projection?.stop(); projection = null
+        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
+        runCatching { imageReader?.close() }
+        imageReader = null
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        runCatching { projection?.stop() }
+        projection = null
         runCatching { recognizer.close() }
-        tts?.stop(); tts?.shutdown(); tts = null
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
+        tts = null
         super.onDestroy()
     }
 
