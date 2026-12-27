@@ -52,6 +52,16 @@ class ReaderCaptureService : Service() {
     private var readerPanelAdded = false
     private var captureRequested = false
     private var processing = false
+    private var captureWidth = 0
+    private var captureHeight = 0
+    private val captureTimeout = Runnable {
+        if (captureRequested) {
+            captureRequested = false
+            currentText = "Screen capture timed out. Return to the app and try again."
+            showReaderPanel(currentText)
+            restoreFloatingButton()
+        }
+    }
     private var currentText = ""
     private var fontSizeSp = 20f
     private var tts: TextToSpeech? = null
@@ -95,6 +105,10 @@ class ReaderCaptureService : Service() {
             projection = manager.getMediaProjection(resultCode, resultData)
             projection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { stopSelf() }
+
+                override fun onCapturedContentResize(width: Int, height: Int) {
+                    if (Build.VERSION.SDK_INT >= 34) resizeScreenCapture(width, height)
+                }
             }, mainHandler)
             startScreenCapture()
             showFloatingButton()
@@ -114,31 +128,61 @@ class ReaderCaptureService : Service() {
 
     private fun startScreenCapture() {
         val metrics = resources.displayMetrics
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        imageReader?.setOnImageAvailableListener({ reader ->
-            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            if (!captureRequested) {
-                image.close()
-                return@setOnImageAvailableListener
-            }
-            captureRequested = false
-            val bitmap = imageToBitmap(image)
-            image.close()
-            if (bitmap != null) {
-                recognize(bitmap)
-            } else {
-                currentText = "Unable to capture this screen. Try again, and make sure the app allows screen capture."
-                showReaderPanel(currentText)
-                restoreFloatingButton()
-            }
-        }, mainHandler)
+        captureWidth = metrics.widthPixels.coerceAtLeast(1)
+        captureHeight = metrics.heightPixels.coerceAtLeast(1)
+        imageReader = createImageReader(captureWidth, captureHeight)
         virtualDisplay = projection?.createVirtualDisplay(
-            "NovelScreenReader", width, height, metrics.densityDpi,
+            "NovelScreenReader", captureWidth, captureHeight, metrics.densityDpi,
             android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface, null, mainHandler
         )
+        if (virtualDisplay == null) {
+            throw IllegalStateException("Unable to create the screen capture display.")
+        }
+    }
+
+    private fun createImageReader(width: Int, height: Int): ImageReader {
+        return ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).also { reader ->
+            reader.setOnImageAvailableListener({ source ->
+                val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+                if (!captureRequested) {
+                    image.close()
+                    return@setOnImageAvailableListener
+                }
+                captureRequested = false
+                mainHandler.removeCallbacks(captureTimeout)
+                val bitmap = imageToBitmap(image)
+                image.close()
+                if (bitmap != null) {
+                    recognize(bitmap)
+                } else {
+                    currentText = "Unable to capture this screen. Try again, and make sure the app allows screen capture."
+                    showReaderPanel(currentText)
+                    restoreFloatingButton()
+                }
+            }, mainHandler)
+        }
+    }
+
+    private fun resizeScreenCapture(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || (width == captureWidth && height == captureHeight)) return
+        val display = virtualDisplay ?: return
+        val metrics = resources.displayMetrics
+        val replacement = createImageReader(width, height)
+        val previous = imageReader
+        try {
+            display.resize(width, height, metrics.densityDpi)
+            display.setSurface(replacement.surface)
+            imageReader = replacement
+            captureWidth = width
+            captureHeight = height
+            previous?.setOnImageAvailableListener(null, null)
+            previous?.close()
+        } catch (error: Exception) {
+            replacement.setOnImageAvailableListener(null, null)
+            replacement.close()
+            throw error
+        }
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -244,7 +288,10 @@ class ReaderCaptureService : Service() {
         if (processing || captureRequested) return
         readerPanel?.visibility = View.GONE
         bubble?.visibility = View.INVISIBLE
-        mainHandler.postDelayed({ captureRequested = true }, 350L)
+        mainHandler.postDelayed({
+            captureRequested = true
+            mainHandler.postDelayed(captureTimeout, 3000L)
+        }, 350L)
     }
 
     private fun restoreFloatingButton() {
