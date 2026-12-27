@@ -179,27 +179,31 @@ class ReaderCaptureService : Service() {
             ).show()
             return
         }
+        val previousWidth = captureWidth
+        val previousHeight = captureHeight
         try {
             display.resize(width, height, metrics.densityDpi)
             display.setSurface(replacement.surface)
-            imageReader = replacement
-            captureWidth = width
-            captureHeight = height
-            previous.setOnImageAvailableListener(null, null)
-            previous.close()
         } catch (_: Exception) {
             runCatching {
-                display.resize(captureWidth, captureHeight, metrics.densityDpi)
+                display.resize(previousWidth, previousHeight, metrics.densityDpi)
                 display.setSurface(previous.surface)
             }
-            replacement.setOnImageAvailableListener(null, null)
-            replacement.close()
+            runCatching { replacement.setOnImageAvailableListener(null, null) }
+            runCatching { replacement.close() }
             Toast.makeText(
                 this,
                 "Unable to adjust screen capture size. The previous capture size was restored.",
                 Toast.LENGTH_LONG
             ).show()
+            return
         }
+
+        imageReader = replacement
+        captureWidth = width
+        captureHeight = height
+        runCatching { previous.setOnImageAvailableListener(null, null) }
+        runCatching { previous.close() }
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
