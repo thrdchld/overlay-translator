@@ -168,22 +168,35 @@ class ReaderCaptureService : Service() {
         if (width <= 0 || height <= 0 || (width == captureWidth && height == captureHeight)) return
         val display = virtualDisplay ?: return
         val metrics = resources.displayMetrics
-        val replacement = createImageReader(width, height)
-        val previous = imageReader
+        val previous = imageReader ?: return
+        val replacement = try {
+            createImageReader(width, height)
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "Unable to prepare the new screen capture size.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         try {
             display.resize(width, height, metrics.densityDpi)
             display.setSurface(replacement.surface)
             imageReader = replacement
             captureWidth = width
             captureHeight = height
-            previous?.setOnImageAvailableListener(null, null)
-            previous?.close()
+            previous.setOnImageAvailableListener(null, null)
+            previous.close()
         } catch (_: Exception) {
+            runCatching {
+                display.resize(captureWidth, captureHeight, metrics.densityDpi)
+                display.setSurface(previous.surface)
+            }
             replacement.setOnImageAvailableListener(null, null)
             replacement.close()
             Toast.makeText(
                 this,
-                "Unable to adjust screen capture size. Restart the reader and try again.",
+                "Unable to adjust screen capture size. The previous capture size was restored.",
                 Toast.LENGTH_LONG
             ).show()
         }
