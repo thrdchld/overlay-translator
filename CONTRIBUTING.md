@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for contributing to Novel Screen Reader.
+Thank you for contributing to Screen Story.
 
 ## Project scope
 
@@ -10,7 +10,7 @@ Keep changes aligned with these goals:
 - No generative AI, cloud OCR, translation service, account, or API key.
 - No network access in the application.
 - Support Android 8.0 (API 26) and newer.
-- Keep all repository documentation and user-facing interface text in English.
+- Keep technical documentation in English; user-facing setup and reading controls may use Indonesian.
 
 ## Development requirements
 
