@@ -178,10 +178,14 @@ class ReaderCaptureService : Service() {
             captureHeight = height
             previous?.setOnImageAvailableListener(null, null)
             previous?.close()
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             replacement.setOnImageAvailableListener(null, null)
             replacement.close()
-            throw error
+            Toast.makeText(
+                this,
+                "Unable to adjust screen capture size. Restart the reader and try again.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
