@@ -130,7 +130,7 @@ class ReaderCaptureService : Service() {
         try{recognizer.process(InputImage.fromBitmap(b,0)).addOnSuccessListener{result->
             passage=result.textBlocks.sortedWith(compareBy({it.boundingBox?.top?:0},{it.boundingBox?.left?:0})).joinToString("\n\n"){it.text.trim()}.trim()
             if(passage.isBlank())passage="Tidak ada teks yang terbaca pada layar ini."
-            showText(passage);if(mode==MODE_AUTO&&!passage.startsWith("Tidak ada teks"))speakAuto()
+            showText(passage);if(mode==MODE_AUTO){if(passage.startsWith("Tidak ada teks"))autoError("Tidak ada teks yang terbaca. Otomatisasi dijeda.");else speakAuto()}
         }.addOnFailureListener{showText("OCR gagal: ${it.message}");if(mode==MODE_AUTO)autoError("OCR gagal. Mode otomatis dijeda.")}
             .addOnCompleteListener{b.recycle();busy=false;if(mode!=MODE_AUTO)restoreUi()}
         }catch(e:Exception){b.recycle();busy=false;showText("OCR tidak dapat dijalankan: ${e.message}");restoreUi()}
