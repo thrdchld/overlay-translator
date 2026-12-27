@@ -55,7 +55,7 @@ class ReaderCaptureService : Service() {
     private var fontSizeSp = 20f
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var ttsLanguage = Locale("id", "ID")
+    private var ttsLanguage = Locale.US
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     override fun onCreate() {
@@ -98,7 +98,7 @@ class ReaderCaptureService : Service() {
             startScreenCapture()
             showFloatingButton()
         } catch (error: Exception) {
-            Toast.makeText(this, "Gagal memulai tangkapan layar: " + (error.message ?: "unknown"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Unable to start screen capture: " + (error.message ?: "unknown"), Toast.LENGTH_LONG).show()
             stopSelf()
         }
         return START_NOT_STICKY
@@ -163,11 +163,11 @@ class ReaderCaptureService : Service() {
                     .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
                     .joinToString("\n\n") { it.text.trim() }
                     .trim()
-                if (currentText.isBlank()) currentText = "Tidak ada teks yang terbaca pada layar ini."
+                if (currentText.isBlank()) currentText = "No readable text was found on this screen."
                 showReaderPanel(currentText)
             }
             .addOnFailureListener { error ->
-                currentText = "OCR gagal: " + (error.message ?: "kesalahan tidak diketahui")
+                currentText = "OCR failed: " + (error.message ?: "unknown error")
                 showReaderPanel(currentText)
             }
             .addOnCompleteListener {
@@ -191,7 +191,7 @@ class ReaderCaptureService : Service() {
                 setColor(Color.rgb(35, 105, 170))
                 setStroke(dp(2), Color.WHITE)
             }
-            contentDescription = "Ambil teks dari layar"
+            contentDescription = "Extract text from screen"
         }
         val params = WindowManager.LayoutParams(
             size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -228,7 +228,7 @@ class ReaderCaptureService : Service() {
         bubble = button
         runCatching { windowManager.addView(button, params) }.onFailure {
             bubble = null
-            Toast.makeText(this, "Tidak bisa menampilkan tombol mengambang.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Unable to display the floating button.", Toast.LENGTH_LONG).show()
             stopSelf()
         }
     }
@@ -254,7 +254,7 @@ class ReaderCaptureService : Service() {
                 PixelFormat.TRANSLUCENT
             ).apply { gravity = Gravity.BOTTOM }
             runCatching { windowManager.addView(panel, params); readerPanelAdded = true }
-                .onFailure { Toast.makeText(this, "Tidak bisa membuka panel pembaca.", Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(this, "Unable to open the reader panel.", Toast.LENGTH_LONG).show() }
         } else panel.visibility = View.VISIBLE
     }
 
@@ -271,7 +271,7 @@ class ReaderCaptureService : Service() {
         addToolButton(toolbar, "A−") { fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f); readerText?.textSize = fontSizeSp }
         addToolButton(toolbar, "A+") { fontSizeSp = (fontSizeSp + 2f).coerceAtMost(36f); readerText?.textSize = fontSizeSp }
         addToolButton(toolbar, "Salin") { copyText() }
-        addToolButton(toolbar, "ID") { setTtsLanguage(Locale("id", "ID")) }
+        addToolButton(toolbar, "ID") { setTtsLanguage(Locale.US) }
         addToolButton(toolbar, "EN") { setTtsLanguage(Locale.US) }
         addToolButton(toolbar, "Baca") { speakText() }
         addToolButton(toolbar, "Stop") { tts?.stop() }
@@ -287,7 +287,7 @@ class ReaderCaptureService : Service() {
             setTextColor(Color.rgb(30, 30, 30))
             setTextIsSelectable(true)
             setPadding(dp(4), dp(10), dp(4), dp(24))
-            text = "Menunggu hasil OCR..."
+            text = "Waiting for OCR results..."
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setLineSpacing(dp(5).toFloat(), 1.05f)
         }
@@ -315,24 +315,24 @@ class ReaderCaptureService : Service() {
         if (currentText.isBlank()) return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Novel text", currentText))
-        Toast.makeText(this, "Teks disalin.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Text copied.", Toast.LENGTH_SHORT).show()
     }
 
     private fun setTtsLanguage(locale: Locale) {
         ttsLanguage = locale
         if (!ttsReady) {
-            Toast.makeText(this, "Mesin TTS belum siap.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Text-to-speech is not ready.", Toast.LENGTH_SHORT).show()
             return
         }
         val result = tts?.setLanguage(locale) ?: TextToSpeech.ERROR
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            Toast.makeText(this, "Suara bahasa ini belum tersedia di perangkat.", Toast.LENGTH_LONG).show()
-        } else Toast.makeText(this, if (locale.language == "id") "Suara Indonesia dipilih." else "English voice selected.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "This language voice is not available on this device.", Toast.LENGTH_LONG).show()
+        } else Toast.makeText(this, if (locale.language == "id") "Indonesian voice selected." else "English voice selected.", Toast.LENGTH_SHORT).show()
     }
 
     private fun speakText() {
         if (!ttsReady || currentText.isBlank()) {
-            Toast.makeText(this, "Teks atau mesin TTS belum siap.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Text or text-to-speech is not ready.", Toast.LENGTH_SHORT).show()
             return
         }
         tts?.speak(currentText, TextToSpeech.QUEUE_FLUSH, null, "novel-screen-reader")
@@ -352,16 +352,16 @@ class ReaderCaptureService : Service() {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("Novel Screen Reader aktif")
-            .setContentText("Tekan tombol Aa pada layar untuk mengambil teks.")
+            .setContentTitle("Novel Screen Reader is active")
+            .setContentText("Tap the Aa button on the screen to capture text.")
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Hentikan", stopIntent)
+            .addAction(android.R.drawable.ic_media_pause, "Stop", stopIntent)
             .build()
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Pembaca layar", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL_ID, "Screen reader", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
     }

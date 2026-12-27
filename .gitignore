@@ -20,8 +20,8 @@ local.properties
 /app/release/
 /app/debug/
 
-# 本地 OCR 调试用的 PaddleOCR 模型文件（每份十几 MB，不入库）
+# Local OCR debug models are not committed.
 tools/local_ocr_debug/models/
 
-# 临时截图 / 调试产物
+# Temporary screenshots and debug output.
 /tmp/

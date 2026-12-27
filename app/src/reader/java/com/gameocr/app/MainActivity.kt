@@ -32,18 +32,18 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }, matchWrap())
         root.addView(TextView(this).apply {
-            text = "Ambil teks dari layar aplikasi novel, lalu baca dalam panel yang bisa di-scroll. OCR berjalan di perangkat."
+            text = "Extract text from a novel app screen and read it in a scrollable panel. OCR runs on this device."
             textSize = 16f
             gravity = Gravity.CENTER
             setPadding(0, dp(18), 0, dp(28))
         }, matchWrap())
         root.addView(Button(this).apply {
-            text = "Aktifkan pembaca mengambang"
+            text = "Enable floating reader"
             isAllCaps = false
             setOnClickListener { startReaderFlow() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
         status = TextView(this).apply {
-            text = "Izin overlay dan izin tangkapan layar diperlukan."
+            text = "Overlay and screen capture permissions are required."
             textSize = 14f
             gravity = Gravity.CENTER
             setPadding(0, dp(18), 0, 0)
@@ -54,7 +54,7 @@ class MainActivity : Activity() {
 
     private fun startReaderFlow() {
         if (!Settings.canDrawOverlays(this)) {
-            status.text = "Izinkan tampil di atas aplikasi lain, lalu tekan tombol ini lagi."
+            status.text = "Allow display over other apps, then tap this button again."
             startActivityForResult(
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
                 REQUEST_OVERLAY
@@ -62,7 +62,7 @@ class MainActivity : Activity() {
             return
         }
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        status.text = "Pilih Mulai sekarang pada dialog tangkapan layar."
+        status.text = "Select Start now in the screen capture dialog."
         startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_PROJECTION)
     }
 
@@ -71,8 +71,8 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
             REQUEST_OVERLAY -> status.text = if (Settings.canDrawOverlays(this)) {
-                "Izin overlay aktif. Tekan tombol untuk melanjutkan."
-            } else "Izin overlay belum diberikan."
+                "Overlay permission granted. Tap the button to continue."
+            } else "Overlay permission has not been granted."
             REQUEST_PROJECTION -> {
                 if (resultCode == RESULT_OK && data != null) {
                     val serviceIntent = Intent(this, ReaderCaptureService::class.java).apply {
@@ -81,8 +81,8 @@ class MainActivity : Activity() {
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
                     else startService(serviceIntent)
-                    status.text = "Pembaca aktif. Kembali ke aplikasi novel dan tekan tombol Aa."
-                } else status.text = "Izin tangkapan layar dibatalkan."
+                    status.text = "Reader is active. Return to your novel app and tap the Aa button."
+                } else status.text = "Screen capture permission was cancelled."
             }
         }
     }
