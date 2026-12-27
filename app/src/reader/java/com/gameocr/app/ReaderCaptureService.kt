@@ -51,6 +51,7 @@ class ReaderCaptureService : Service() {
     private var readerText: TextView? = null
     private var readerPanelAdded = false
     private var captureRequested = false
+    private var capturePending = false
     private var processing = false
     private var captureWidth = 0
     private var captureHeight = 0
@@ -229,24 +230,32 @@ class ReaderCaptureService : Service() {
             return
         }
         processing = true
-        recognizer.process(InputImage.fromBitmap(bitmap, 0))
-            .addOnSuccessListener { result ->
-                currentText = result.textBlocks
-                    .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
-                    .joinToString("\n\n") { it.text.trim() }
-                    .trim()
-                if (currentText.isBlank()) currentText = "No readable text was found on this screen."
-                showReaderPanel(currentText)
-            }
-            .addOnFailureListener { error ->
-                currentText = "OCR failed: " + (error.message ?: "unknown error")
-                showReaderPanel(currentText)
-            }
-            .addOnCompleteListener {
-                bitmap.recycle()
-                processing = false
-                restoreFloatingButton()
-            }
+        try {
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    currentText = result.textBlocks
+                        .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
+                        .joinToString("\n\n") { it.text.trim() }
+                        .trim()
+                    if (currentText.isBlank()) currentText = "No readable text was found on this screen."
+                    showReaderPanel(currentText)
+                }
+                .addOnFailureListener { error ->
+                    currentText = "OCR failed: " + (error.message ?: "unknown error")
+                    showReaderPanel(currentText)
+                }
+                .addOnCompleteListener {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                    processing = false
+                    restoreFloatingButton()
+                }
+        } catch (error: Exception) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            processing = false
+            currentText = "OCR could not start: " + (error.message ?: "unknown error")
+            showReaderPanel(currentText)
+            restoreFloatingButton()
+        }
     }
 
     private fun showFloatingButton() {
@@ -306,10 +315,12 @@ class ReaderCaptureService : Service() {
     }
 
     private fun captureOnce() {
-        if (processing || captureRequested) return
+        if (processing || captureRequested || capturePending) return
+        capturePending = true
         readerPanel?.visibility = View.GONE
         bubble?.visibility = View.INVISIBLE
         mainHandler.postDelayed({
+            capturePending = false
             captureRequested = true
             mainHandler.postDelayed(captureTimeout, 3000L)
         }, 350L)
