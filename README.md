@@ -18,3 +18,4 @@ GitHub Actions builds the debug APK with JDK 17 and Gradle 8.10.2. License: Apac
 ## Continuous integration
 
 The `Android CI` workflow builds and lints the debug APK on pushes and pull requests targeting `main`. It also supports manual runs from the GitHub Actions page.
+To run the build manually, open **Actions**, select **Android CI**, choose **Run workflow**, and run it against `main`.
