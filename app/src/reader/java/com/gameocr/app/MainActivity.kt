@@ -166,12 +166,15 @@ class ReaderGestureService : AccessibilityService() {
             val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
             return enabled.split(':').any { it.equals(expected, true) }
         }
-        fun swipeLeft(): Boolean {
+        fun swipeLeft(onCompleted:()->Unit,onCancelled:()->Unit): Boolean {
             val s = active ?: return false
             val dm = s.resources.displayMetrics; val y = dm.heightPixels * 0.52f
             val path = Path().apply { moveTo(dm.widthPixels * 0.82f, y); lineTo(dm.widthPixels * 0.18f, y) }
-            val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 320)).build()
-            return s.dispatchGesture(g, null, null)
+            val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 420)).build()
+            return s.dispatchGesture(g, object:AccessibilityService.GestureResultCallback(){
+                override fun onCompleted(gestureDescription:GestureDescription?){onCompleted()}
+                override fun onCancelled(gestureDescription:GestureDescription?){onCancelled()}
+            }, null)
         }
     }
 }

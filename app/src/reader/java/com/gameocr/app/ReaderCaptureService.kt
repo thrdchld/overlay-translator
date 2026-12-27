@@ -31,6 +31,10 @@ class ReaderCaptureService : Service() {
     private var textView:TextView?=null
     private var selection:SelectionView?=null
     private var panelAdded=false
+    private var autoShield:FrameLayout?=null
+    private var autoShieldAdded=false
+    private var autoStopButton:Button?=null
+    private var captureRetryCount=0
     private var armed=false
     private var busy=false
     private var mode=MODE_AREA
@@ -41,7 +45,20 @@ class ReaderCaptureService : Service() {
     private var ttsReady=false
     private var locale=Locale("id","ID")
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-    private val timeout=Runnable { if(armed){armed=false;showText("Pengambilan layar terlalu lama. Coba lagi.");restoreUi()} }
+    private val timeout=Runnable {
+        if(armed){
+            armed=false;handler.removeCallbacks(retryFrame)
+            if(mode==MODE_AUTO)autoError("Pengambilan layar belum berhasil. Coba lagi atau hentikan sesi.")
+            else{showText("Pengambilan layar terlalu lama. Coba lagi.");restoreUi()}
+        }
+    }
+    private val retryFrame=Runnable {
+        if(armed&&captureRetryCount<3){
+            captureRetryCount++
+            requestFreshFrame()
+            handler.postDelayed(retryFrame,1800)
+        }
+    }
 
     override fun onCreate(){
         super.onCreate(); wm=getSystemService(WINDOW_SERVICE) as WindowManager
@@ -79,7 +96,9 @@ class ReaderCaptureService : Service() {
     }
     private fun makeReader(w:Int,h:Int)=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,2).also{it.setOnImageAvailableListener({src->
         val image=src.acquireLatestImage()?:return@setOnImageAvailableListener
-        if(!armed){image.close();return@setOnImageAvailableListener};armed=false;handler.removeCallbacks(timeout)
+        if(!armed){image.close();return@setOnImageAvailableListener}
+        armed=false;handler.removeCallbacks(timeout);handler.removeCallbacks(retryFrame)
+        autoStopButton?.visibility=View.VISIBLE
         val b=try{val p=image.planes[0];val pw=image.width+(p.rowStride-p.pixelStride*image.width)/p.pixelStride;val tmp=Bitmap.createBitmap(pw,image.height,Bitmap.Config.ARGB_8888);tmp.copyPixelsFromBuffer(p.buffer);Bitmap.createBitmap(tmp,0,0,image.width,image.height).also{tmp.recycle()}}catch(_:Exception){null}
         image.close();if(b==null){showText("Tidak dapat mengambil gambar layar.");restoreUi()}else recognize(b)
     },handler)}
@@ -119,7 +138,56 @@ class ReaderCaptureService : Service() {
             MotionEvent.ACTION_UP->{x2=e.x;y2=e.y;done(Rect(x1.toInt().coerceAtMost(x2.toInt()),y1.toInt().coerceAtMost(y2.toInt()),x1.toInt().coerceAtLeast(x2.toInt()),y1.toInt().coerceAtLeast(y2.toInt())));return true}
         };return true}
     }
-    private fun capture(){if(armed||busy)return;armed=true;panel?.visibility=View.GONE;bubble?.visibility=View.INVISIBLE;handler.removeCallbacks(timeout);handler.postDelayed(timeout,4000)}
+    private fun capture(){
+        if(armed||busy)return
+        if(mode==MODE_AUTO)showAutoShield()
+        armed=true;captureRetryCount=0
+        panel?.visibility=View.GONE;bubble?.visibility=View.INVISIBLE
+        autoStopButton?.visibility=View.INVISIBLE
+        handler.removeCallbacks(timeout);handler.removeCallbacks(retryFrame)
+        handler.postDelayed(timeout,10000)
+        handler.postDelayed(retryFrame,1800)
+        requestFreshFrame()
+    }
+    private fun requestFreshFrame(){
+        val d=display?:return
+        val surface=reader?.surface?:return
+        runCatching{d.setSurface(null)}
+        handler.postDelayed({if(armed)runCatching{d.setSurface(surface)}},120)
+    }
+    private fun showAutoShield(){
+        if(autoShield==null){
+            val root=FrameLayout(this).apply{
+                isClickable=true
+                setBackgroundColor(0x01000000)
+                setOnTouchListener{_,_->true}
+            }
+            val stop=Button(this).apply{
+                text="■  STOP";isAllCaps=false;textSize=13f
+                setTextColor(Color.WHITE)
+                background=GradientDrawable().apply{setColor(0xFFB3261E.toInt());cornerRadius=dp(24).toFloat()}
+                setPadding(dp(18),0,dp(18),0)
+                contentDescription="Hentikan pembacaan otomatis"
+                setOnClickListener{stopSelf()}
+            }
+            val lp=FrameLayout.LayoutParams(-2,dp(48),Gravity.TOP or Gravity.END).apply{
+                topMargin=dp(12);marginEnd=dp(12)
+            }
+            root.addView(stop,lp)
+            autoStopButton=stop;autoShield=root
+        }
+        if(!autoShieldAdded){
+            val lp=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.START}
+            runCatching{wm.addView(autoShield,lp);autoShieldAdded=true}
+                .onFailure{autoShield=null;autoStopButton=null;autoError("Tidak dapat mengunci sentuhan layar.")}
+        }
+    }
+    private fun removeAutoShield(){
+        autoShield?.let{if(autoShieldAdded)runCatching{wm.removeView(it)}}
+        autoShieldAdded=false
+    }
     private fun recognize(original:Bitmap){
         busy=true
         val b=try{
@@ -127,13 +195,26 @@ class ReaderCaptureService : Service() {
             if(r.width()>0&&r.height()>0&&(r.left!=0||r.top!=0||r.right!=original.width||r.bottom!=original.height))Bitmap.createBitmap(original,r.left,r.top,r.width(),r.height())else original
         }catch(_:Exception){original}
         if(b!==original)original.recycle()
-        try{recognizer.process(InputImage.fromBitmap(b,0)).addOnSuccessListener{result->
-            passage=result.textBlocks.sortedWith(compareBy({it.boundingBox?.top?:0},{it.boundingBox?.left?:0})).joinToString("\n\n"){it.text.trim()}.trim()
-            if(passage.isBlank())passage="Tidak ada teks yang terbaca pada layar ini."
-            showText(passage);if(mode==MODE_AUTO){if(passage.startsWith("Tidak ada teks"))autoError("Tidak ada teks yang terbaca. Otomatisasi dijeda.");else speakAuto()}
-        }.addOnFailureListener{showText("OCR gagal: ${it.message}");if(mode==MODE_AUTO)autoError("OCR gagal. Mode otomatis dijeda.")}
-            .addOnCompleteListener{b.recycle();busy=false;if(mode!=MODE_AUTO)restoreUi()}
-        }catch(e:Exception){b.recycle();busy=false;showText("OCR tidak dapat dijalankan: ${e.message}");restoreUi()}
+        try{
+            recognizer.process(InputImage.fromBitmap(b,0)).addOnSuccessListener{result->
+                passage=result.textBlocks.sortedWith(compareBy({it.boundingBox?.top?:0},{it.boundingBox?.left?:0}))
+                    .joinToString("\n\n"){it.text.trim()}.trim()
+                if(passage.isBlank()){
+                    if(mode==MODE_AUTO)autoError("Tidak ada teks yang terbaca. Otomatisasi dihentikan.")
+                    else{passage="Tidak ada teks yang terbaca pada layar ini.";showText(passage)}
+                }else if(mode==MODE_AUTO)speakAuto() else showText(passage)
+            }.addOnFailureListener{
+                if(mode==MODE_AUTO)autoError("OCR gagal: "+it.message+". Otomatisasi dihentikan.")
+                else showText("OCR gagal: "+it.message)
+            }.addOnCompleteListener{
+                b.recycle();busy=false
+                if(mode==MODE_AUTO)autoStopButton?.visibility=View.VISIBLE else restoreUi()
+            }
+        }catch(e:Exception){
+            b.recycle();busy=false
+            if(mode==MODE_AUTO)autoError("OCR tidak dapat dijalankan: "+e.message)
+            else{showText("OCR tidak dapat dijalankan: "+e.message);restoreUi()}
+        }
     }
     private fun scale(r:Rect,w:Int,h:Int):Rect{val sx=w.toFloat()/resources.displayMetrics.widthPixels;val sy=h.toFloat()/resources.displayMetrics.heightPixels
         return Rect((r.left*sx).toInt().coerceIn(0,w-1),(r.top*sy).toInt().coerceIn(0,h-1),(r.right*sx).toInt().coerceIn(1,w),(r.bottom*sy).toInt().coerceIn(1,h))}
@@ -149,42 +230,100 @@ class ReaderCaptureService : Service() {
         }else p.visibility=View.VISIBLE
     }
     private fun createPanel():LinearLayout{
-        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(10));background=GradientDrawable().apply{setColor(0xFFF8F7F2.toInt());cornerRadii=floatArrayOf(dp(18).toFloat(),dp(18).toFloat(),dp(18).toFloat(),dp(18).toFloat(),0f,0f,0f,0f)}}
+        val box=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(14),dp(8),dp(14),dp(12))
+            background=GradientDrawable().apply{
+                setColor(0xFFF8F7F2.toInt())
+                cornerRadii=floatArrayOf(dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),0f,0f,0f,0f)
+            }
+        }
+        val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;orientation=LinearLayout.HORIZONTAL}
+        header.addView(TextView(this).apply{
+            text="Screen Story";textSize=18f;typeface=Typeface.DEFAULT_BOLD
+            setTextColor(0xFF20242B.toInt())
+        },LinearLayout.LayoutParams(0,dp(44),1f))
+        header.addView(ImageButton(this).apply{
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            contentDescription="Tutup panel, kembali ke Aa"
+            background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(0xFFE8E9EC.toInt())}
+            setOnClickListener{closePanel()}
+        },LinearLayout.LayoutParams(dp(44),dp(44)))
+        box.addView(header)
+        sectionLabel(box,"MODE MEMBACA")
         val modes=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL}
-        tool(modes,"Area"){mode=MODE_AREA;prefs.edit().putInt(PREF_MODE,mode).apply();closePanel();Toast.makeText(this,"Select Area aktif. Tap Aa.",Toast.LENGTH_SHORT).show()}
-        tool(modes,"Full"){mode=MODE_FULL;prefs.edit().putInt(PREF_MODE,mode).apply();closePanel();captureMode()}
-        tool(modes,"Auto"){if(!ReaderGestureService.isEnabled(this))Toast.makeText(this,"Aktifkan Accessibility terlebih dahulu.",Toast.LENGTH_LONG).show()else{mode=MODE_AUTO;prefs.edit().putInt(PREF_MODE,mode).apply();closePanel();captureMode()}}
-        box.addView(modes,LinearLayout.LayoutParams(-1,dp(42)))
+        tool(modes,"Area"){mode=MODE_AREA;prefs.edit().putInt(PREF_MODE,mode).apply();closePanel();Toast.makeText(this,"Select Area aktif. Tap Aa untuk memilih area.",Toast.LENGTH_SHORT).show()}
+        tool(modes,"Layar"){mode=MODE_FULL;prefs.edit().putInt(PREF_MODE,mode).apply();closePanel();captureMode()}
+        tool(modes,"Otomatis"){if(!ReaderGestureService.isEnabled(this))Toast.makeText(this,"Aktifkan Accessibility terlebih dahulu.",Toast.LENGTH_LONG).show()else{mode=MODE_AUTO;prefs.edit().putInt(PREF_MODE,mode).apply();closePanel();captureMode()}}
+        box.addView(modes,LinearLayout.LayoutParams(-1,dp(48)))
+        sectionLabel(box,"KONTROL TEKS")
         val actions=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL}
         tool(actions,"A−"){fontSize=(fontSize-2).coerceAtLeast(12f);textView?.textSize=fontSize}
         tool(actions,"A+"){fontSize=(fontSize+2).coerceAtMost(38f);textView?.textSize=fontSize}
-        tool(actions,"Copy"){(getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Screen Story",passage));Toast.makeText(this,"Teks disalin.",Toast.LENGTH_SHORT).show()}
-        tool(actions,"Baca"){speakManual()}
-        box.addView(actions,LinearLayout.LayoutParams(-1,dp(42)))
-        val controls=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL}
-        tool(controls,"Jeda"){tts?.stop();mode=MODE_FULL;prefs.edit().putInt(PREF_MODE,mode).apply();Toast.makeText(this,"Pembacaan otomatis dijeda.",Toast.LENGTH_SHORT).show()}
-        tool(controls,"Berikutnya"){tts?.stop();advancePage()}
-        tool(controls,"Tutup panel"){closePanel()}
-        tool(controls,"Stop"){stopSelf()}
-        box.addView(controls,LinearLayout.LayoutParams(-1,dp(42)))
-        val scroll=ScrollView(this);textView=TextView(this).apply{textSize=fontSize;setTextColor(0xFF25282D.toInt());setTextIsSelectable(true);setPadding(dp(4),dp(10),dp(4),dp(22));setLineSpacing(dp(5).toFloat(),1.05f)}
-        scroll.addView(textView,ViewGroup.LayoutParams(-1,-2));box.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return box
+        tool(actions,"Salin"){(getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Screen Story",passage));Toast.makeText(this,"Teks disalin.",Toast.LENGTH_SHORT).show()}
+        tool(actions,"Bacakan"){speakManual()}
+        box.addView(actions,LinearLayout.LayoutParams(-1,dp(48)))
+        box.addView(Button(this).apply{
+            text="Hentikan sesi";isAllCaps=false
+            setTextColor(0xFFB3261E.toInt())
+            setOnClickListener{stopSelf()}
+        },LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(6)})
+        val scroll=ScrollView(this)
+        textView=TextView(this).apply{
+            textSize=fontSize;setTextColor(0xFF25282D.toInt());setTextIsSelectable(true)
+            setPadding(dp(4),dp(10),dp(4),dp(22));setLineSpacing(dp(5).toFloat(),1.05f)
+        }
+        scroll.addView(textView,ViewGroup.LayoutParams(-1,-2))
+        box.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        return box
     }
-    private fun tool(row:LinearLayout,label:String,action:()->Unit){row.addView(Button(this).apply{text=label;isAllCaps=false;textSize=10f;minWidth=dp(40);setPadding(dp(3),0,dp(3),0);setOnClickListener{action()}},LinearLayout.LayoutParams(0,dp(40),1f))}
+    private fun sectionLabel(parent:LinearLayout,label:String){
+        parent.addView(TextView(this).apply{
+            text=label;textSize=10f;typeface=Typeface.DEFAULT_BOLD
+            setTextColor(0xFF667085.toInt());setPadding(dp(2),dp(10),0,dp(2))
+        },LinearLayout.LayoutParams(-1,dp(24)))
+    }
     private fun speakManual(){if(!ttsReady||passage.isBlank()){Toast.makeText(this,"TTS atau teks belum siap.",Toast.LENGTH_SHORT).show();return};tts?.speak(passage,TextToSpeech.QUEUE_FLUSH,null,"manual")}
     private fun speakAuto(){if(!ttsReady){autoError("Mesin TTS belum siap.");return};if(tts?.speak(passage,TextToSpeech.QUEUE_FLUSH,null,AUTO_ID)==TextToSpeech.ERROR)autoError("TTS tidak dapat membaca halaman.")}
-    private fun advancePage(){if(mode!=MODE_AUTO)return;panel?.visibility=View.GONE;bubble?.visibility=View.INVISIBLE
-        handler.postDelayed({if(!ReaderGestureService.swipeLeft()){autoError("Gesture tidak tersedia. Periksa izin Accessibility.");return@postDelayed}
-            handler.postDelayed({if(mode==MODE_AUTO){area=null;capture()}},950)},350)}
-    private fun autoError(msg:String){tts?.stop();mode=MODE_FULL;prefs.edit().putInt(PREF_MODE,MODE_FULL).apply();showText(msg);restoreUi()}
-    private fun restoreUi(){bubble?.visibility=View.VISIBLE;if(panelAdded)panel?.visibility=View.VISIBLE}
-    private fun closePanel(){panel?.let{if(panelAdded)runCatching{wm.removeView(it)}};panel=null;textView=null;panelAdded=false;bubble?.visibility=View.VISIBLE}
+    private fun advancePage(){
+        if(mode!=MODE_AUTO)return
+        panel?.visibility=View.GONE;bubble?.visibility=View.INVISIBLE
+        removeAutoShield()
+        val accepted=ReaderGestureService.swipeLeft(
+            onCompleted={
+                handler.post{
+                    if(mode==MODE_AUTO){
+                        showAutoShield()
+                        handler.postDelayed({if(mode==MODE_AUTO){area=null;capture()}},700)
+                    }
+                }
+            },
+            onCancelled={handler.post{if(mode==MODE_AUTO)autoError("Gesture geser dibatalkan. Otomatisasi dihentikan.")}}
+        )
+        if(!accepted)autoError("Gesture tidak tersedia. Periksa izin Accessibility.")
+    }
+    private fun autoError(msg:String){
+        tts?.stop();removeAutoShield()
+        mode=MODE_FULL;prefs.edit().putInt(PREF_MODE,MODE_FULL).apply()
+        showText(msg);restoreUi()
+    }
+    private fun restoreUi(){
+        bubble?.visibility=View.VISIBLE
+        if(panelAdded)panel?.visibility=View.VISIBLE
+        if(mode==MODE_AUTO)autoStopButton?.visibility=View.VISIBLE
+    }
+    private fun closePanel(){
+        panel?.let{if(panelAdded)runCatching{wm.removeView(it)}}
+        panel=null;textView=null;panelAdded=false;bubble?.visibility=View.VISIBLE
+    }
     private fun notification():Notification{val stop=PendingIntent.getService(this,1,Intent(this,ReaderCaptureService::class.java).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open=PendingIntent.getActivity(this,2,Intent(this,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("Screen Story aktif").setContentText("Tap Aa untuk membaca layar.").setContentIntent(open).setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Hentikan",stop).build()}
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     override fun onDestroy(){handler.removeCallbacksAndMessages(null);runCatching{bubble?.let{wm.removeView(it)}};runCatching{panel?.let{if(panelAdded)wm.removeView(it)}};runCatching{selection?.let{wm.removeView(it)}}
-        bubble=null;panel=null;selection=null;panelAdded=false;runCatching{reader?.setOnImageAvailableListener(null,null);reader?.close()};reader=null;runCatching{display?.release()};display=null
+        removeAutoShield();autoShield=null;autoStopButton=null
+        bubble=null;panel=null;selection=null;panelAdded=false
+        runCatching{reader?.setOnImageAvailableListener(null,null);reader?.close()};reader=null;runCatching{display?.release()};display=null
         runCatching{projection?.stop()};projection=null;runCatching{recognizer.close()};runCatching{tts?.stop();tts?.shutdown()};tts=null;prefs.edit().putBoolean(PREF_ACTIVE,false).apply();super.onDestroy()}
     override fun onBind(intent:Intent?):IBinder?=null
     companion object{
