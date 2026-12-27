@@ -58,6 +58,7 @@ class ReaderCaptureService : Service() {
     private val captureTimeout = Runnable {
         if (captureRequested) {
             captureRequested = false
+            capturePending = false
             currentText = "Screen capture timed out. Return to the app and try again."
             showReaderPanel(currentText)
             restoreFloatingButton()
@@ -151,6 +152,7 @@ class ReaderCaptureService : Service() {
                     return@setOnImageAvailableListener
                 }
                 captureRequested = false
+                capturePending = false
                 mainHandler.removeCallbacks(captureTimeout)
                 val bitmap = imageToBitmap(image)
                 image.close()
@@ -332,14 +334,15 @@ class ReaderCaptureService : Service() {
 
     private fun captureOnce() {
         if (processing || captureRequested || capturePending) return
+
+        // Arm the one-shot capture before hiding the overlay. Hiding the overlay
+        // invalidates the display and can be the only new frame on a static page.
         capturePending = true
+        captureRequested = true
         readerPanel?.visibility = View.GONE
         bubble?.visibility = View.INVISIBLE
-        mainHandler.postDelayed({
-            capturePending = false
-            captureRequested = true
-            mainHandler.postDelayed(captureTimeout, 3000L)
-        }, 350L)
+        mainHandler.removeCallbacks(captureTimeout)
+        mainHandler.postDelayed(captureTimeout, 3000L)
     }
 
     private fun restoreFloatingButton() {
