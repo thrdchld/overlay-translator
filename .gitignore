@@ -1,0 +1,27 @@
+*.iml
+.gradle
+.kotlin/
+/local.properties
+/.idea/*
+!/.idea/codeStyles
+!/.idea/inspectionProfiles
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+**/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.jks.b64
+/app/release/
+/app/debug/
+
+# Local OCR debug models are not committed.
+tools/local_ocr_debug/models/
+
+# Temporary screenshots and debug output.
+/tmp/
