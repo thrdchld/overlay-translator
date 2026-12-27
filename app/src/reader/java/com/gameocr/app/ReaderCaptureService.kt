@@ -62,7 +62,6 @@ class ReaderCaptureService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
-        startAsForeground()
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tts?.setLanguage(ttsLanguage)
@@ -86,6 +85,7 @@ class ReaderCaptureService : Service() {
             return START_NOT_STICKY
         }
         try {
+            startAsForeground()
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, resultData)
             projection?.registerCallback(object : MediaProjection.Callback() {
@@ -130,19 +130,21 @@ class ReaderCaptureService : Service() {
         )
     }
 
-    private fun imageToBitmap(image: Image): Bitmap? = try {
-        val plane = image.planes.firstOrNull() ?: return null
-        val width = image.width
-        val height = image.height
-        val pixelStride = plane.pixelStride
-        val rowPadding = plane.rowStride - pixelStride * width
-        val paddedWidth = width + rowPadding / pixelStride
-        val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
-        padded.copyPixelsFromBuffer(plane.buffer)
-        val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
-        if (cropped !== padded) padded.recycle()
-        cropped
-    } catch (_: Exception) { null }
+    private fun imageToBitmap(image: Image): Bitmap? {
+        return try {
+            val plane = image.planes.firstOrNull() ?: return null
+            val width = image.width
+            val height = image.height
+            val pixelStride = plane.pixelStride
+            val rowPadding = plane.rowStride - pixelStride * width
+            val paddedWidth = width + rowPadding / pixelStride
+            val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+            padded.copyPixelsFromBuffer(plane.buffer)
+            val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
+            if (cropped !== padded) padded.recycle()
+            cropped
+        } catch (_: Exception) { null }
+    }
 
     private fun recognize(bitmap: Bitmap) {
         if (processing) {
