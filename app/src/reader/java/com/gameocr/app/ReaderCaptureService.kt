@@ -142,10 +142,13 @@ class ReaderCaptureService : Service() {
     }
     private fun capture(){
         if(armed||busy)return
-        if(mode==MODE_AUTO)showAutoShield()
+        if(mode==MODE_AUTO){
+            showAutoShield()
+            if(mode!=MODE_AUTO)return
+        }
         armed=true;captureRetryCount=0
         panel?.visibility=View.GONE;bubble?.visibility=View.INVISIBLE
-        autoStopButton?.visibility=View.INVISIBLE
+        // Keep STOP visible throughout capture, OCR, and speech so Auto can always be cancelled.
         handler.removeCallbacks(timeout);handler.removeCallbacks(retryFrame)
         handler.postDelayed(timeout,10000)
         handler.postDelayed(retryFrame,1800)
