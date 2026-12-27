@@ -68,13 +68,16 @@ class ReaderCaptureService : Service() {
     private var fontSizeSp = 20f
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var ttsLanguage = Locale.US
+    private var ttsLanguage = Locale("id", "ID")
+    private val preferences by lazy { getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
+        fontSizeSp = preferences.getInt(PREF_FONT_SIZE, 20).toFloat().coerceIn(14f, 38f)
+        ttsLanguage = if (preferences.getString(PREF_TTS_LANGUAGE, "id") == "en") Locale.US else Locale("id", "ID")
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tts?.setLanguage(ttsLanguage)
@@ -84,6 +87,10 @@ class ReaderCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_UPDATE_SETTINGS) {
+            applySavedSettings()
             return START_NOT_STICKY
         }
         if (projection != null) {
@@ -113,12 +120,23 @@ class ReaderCaptureService : Service() {
                 }
             }, mainHandler)
             startScreenCapture()
+            preferences.edit().putBoolean(PREF_ACTIVE, true).apply()
             showFloatingButton()
         } catch (error: Exception) {
             Toast.makeText(this, "Unable to start screen capture: " + (error.message ?: "unknown"), Toast.LENGTH_LONG).show()
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    private fun applySavedSettings() {
+        fontSizeSp = preferences.getInt(PREF_FONT_SIZE, 20).toFloat().coerceIn(14f, 38f)
+        ttsLanguage = if (preferences.getString(PREF_TTS_LANGUAGE, "id") == "en") Locale.US else Locale("id", "ID")
+        if (ttsReady) {
+            val result = tts?.setLanguage(ttsLanguage) ?: TextToSpeech.ERROR
+            if (result < 0) Toast.makeText(this, "The selected TTS voice is not available.", Toast.LENGTH_LONG).show()
+        }
+        readerText?.textSize = fontSizeSp
     }
 
     private fun startAsForeground() {
@@ -381,11 +399,11 @@ class ReaderCaptureService : Service() {
         addToolButton(toolbar, "A−") { fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f); readerText?.textSize = fontSizeSp }
         addToolButton(toolbar, "A+") { fontSizeSp = (fontSizeSp + 2f).coerceAtMost(36f); readerText?.textSize = fontSizeSp }
         addToolButton(toolbar, "Copy") { copyText() }
-        addToolButton(toolbar, "ID") { setTtsLanguage(Locale("id", "ID")) }
-        addToolButton(toolbar, "EN") { setTtsLanguage(Locale.US) }
         addToolButton(toolbar, "Read") { speakText() }
-        addToolButton(toolbar, "Stop") { tts?.stop() }
-        addToolButton(toolbar, "Close") { closeReaderPanel() }
+        addToolButton(toolbar, "Stop audio") { tts?.stop() }
+        addToolButton(toolbar, "Next page") { prepareNextPage() }
+        addToolButton(toolbar, "Close panel") { closeReaderPanel() }
+        addToolButton(toolbar, "End session") { stopSelf() }
         panel.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(toolbar)
@@ -460,6 +478,13 @@ class ReaderCaptureService : Service() {
         readerPanelAdded = false
         readerPanel = null
         readerText = null
+        bubble?.visibility = View.VISIBLE
+    }
+
+    private fun prepareNextPage() {
+        readerPanel?.visibility = View.GONE
+        bubble?.visibility = View.VISIBLE
+        Toast.makeText(this, "Scroll to the next page, then tap Aa to capture it.", Toast.LENGTH_LONG).show()
     }
 
     private fun buildNotification(): Notification {
@@ -501,6 +526,7 @@ class ReaderCaptureService : Service() {
         runCatching { tts?.stop() }
         runCatching { tts?.shutdown() }
         tts = null
+        preferences.edit().putBoolean(PREF_ACTIVE, false).apply()
         super.onDestroy()
     }
 
@@ -509,7 +535,12 @@ class ReaderCaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "reader.resultCode"
         const val EXTRA_RESULT_DATA = "reader.resultData"
-        private const val ACTION_STOP = "com.gameocr.app.action.STOP_READER"
+        const val ACTION_STOP = "com.gameocr.app.action.STOP_READER"
+        const val ACTION_UPDATE_SETTINGS = "com.gameocr.app.action.UPDATE_SETTINGS"
+        const val PREFS_NAME = "novel_reader_settings"
+        const val PREF_TTS_LANGUAGE = "tts_language"
+        const val PREF_FONT_SIZE = "font_size"
+        const val PREF_ACTIVE = "reader_active"
         private const val CHANNEL_ID = "novel_reader_capture"
         private const val NOTIFICATION_ID = 7312
     }
