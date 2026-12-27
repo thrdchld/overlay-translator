@@ -73,6 +73,10 @@ class ReaderCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (projection != null) {
+            showFloatingButton()
+            return START_NOT_STICKY
+        }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val resultData = if (Build.VERSION.SDK_INT >= 33) {
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
