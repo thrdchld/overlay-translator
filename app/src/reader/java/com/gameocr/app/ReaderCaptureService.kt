@@ -26,6 +26,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.HorizontalScrollView
@@ -271,7 +272,7 @@ class ReaderCaptureService : Service() {
         addToolButton(toolbar, "A−") { fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f); readerText?.textSize = fontSizeSp }
         addToolButton(toolbar, "A+") { fontSizeSp = (fontSizeSp + 2f).coerceAtMost(36f); readerText?.textSize = fontSizeSp }
         addToolButton(toolbar, "Copy") { copyText() }
-        addToolButton(toolbar, "ID") { setTtsLanguage(Locale.US) }
+        addToolButton(toolbar, "ID") { setTtsLanguage(Locale("id", "ID")) }
         addToolButton(toolbar, "EN") { setTtsLanguage(Locale.US) }
         addToolButton(toolbar, "Read") { speakText() }
         addToolButton(toolbar, "Stop") { tts?.stop() }
@@ -292,8 +293,8 @@ class ReaderCaptureService : Service() {
             setLineSpacing(dp(5).toFloat(), 1.05f)
         }
         readerText = textView
-        scroll.addView(textView, ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT
+        scroll.addView(textView, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         return panel
