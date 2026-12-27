@@ -2,14 +2,18 @@
 
 A lightweight Android screen reader for novels displayed in other apps.
 
-- Floating Aa button starts a one-shot screen capture.
+- Configure the Indonesian or English system reading voice before starting a session.
+- Set the reader text size before opening the floating reader.
+- Floating Aa button captures the currently visible page.
 - On-device ML Kit Latin OCR extracts Indonesian and English text.
-- Extracted text appears in a scrollable overlay with font-size and copy controls.
-- Android system TTS can use Indonesian or English voices when installed.
+- Extracted text appears in a scrollable overlay with font-size, copy, and text-to-speech controls.
+- Use **Next page** to hide the text panel, scroll the novel, and tap Aa to capture the next page.
+- Use **Close panel** to dismiss only the text panel while keeping the reader active.
+- Use **End session**, **Stop reader** in the notification, or **Stop reader completely** in the app to stop screen capture and remove the floating button.
 - No LLM, translation API, cloud service, account, or API key.
 - Screen images are processed locally and are not uploaded by this app.
 
-Mixed-language passages use the selected TTS voice for the whole passage; automatic voice switching is intentionally omitted.
+The selected TTS voice is used for the whole passage. OCR recognizes Indonesian and English text with the same on-device Latin model; the voice setting does not restrict OCR language.
 
 Minimum Android version: Android 8.0 (API 26). The app requires overlay permission and user approval for each MediaProjection session. Apps that block screenshots with FLAG_SECURE cannot be read.
 
